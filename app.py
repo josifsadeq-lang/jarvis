@@ -7,7 +7,18 @@ client = Groq(api_key=API_KEY)
 
 st.set_page_config(page_title="جارفس", page_icon="🤖")
 st.markdown(
-    "<style>.stApp{direction:rtl;text-align:right;}"
+    "<style>.stApp{direction:rtl;text-align:right;}"PASSWORD = st.secrets.get("APP_PASSWORD", "")
+if PASSWORD:
+    if not st.session_state.get("auth"):
+        st.title("🔒 جارفس")
+        pw = st.text_input("كلمة السر", type="password")
+        if pw:
+            if pw == PASSWORD:
+                st.session_state.auth = True
+                st.rerun()
+            else:
+                st.error("كلمة السر غير صحيحة")
+        st.stop()
     "[data-testid='stChatMessage']{direction:rtl;}</style>",
     unsafe_allow_html=True,
 )
