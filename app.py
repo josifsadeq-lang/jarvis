@@ -1,13 +1,20 @@
+import os
 import streamlit as st
 from groq import Groq
-import os
-API_KEY = st.secrets.get("GROQ_API_KEY")
+
+API_KEY = st.secrets.get("GROQ_API_KEY") or os.getenv("GROQ_API_KEY", "")
 MODEL = "openai/gpt-oss-120b"
 client = Groq(api_key=API_KEY)
 
 st.set_page_config(page_title="جارفس", page_icon="🤖")
 st.markdown(
-    "<style>.stApp{direction:rtl;text-align:right;}"PASSWORD = st.secrets.get("APP_PASSWORD", "")
+    "<style>.stApp{direction:rtl;text-align:right;}"
+    "[data-testid='stChatMessage']{direction:rtl;}</style>",
+    unsafe_allow_html=True,
+)
+
+# ---------- كلمة السر ----------
+PASSWORD = st.secrets.get("APP_PASSWORD", "")
 if PASSWORD:
     if not st.session_state.get("auth"):
         st.title("🔒 جارفس")
@@ -19,9 +26,6 @@ if PASSWORD:
             else:
                 st.error("كلمة السر غير صحيحة")
         st.stop()
-    "[data-testid='stChatMessage']{direction:rtl;}</style>",
-    unsafe_allow_html=True,
-)
 
 IRAQ_RULES = (
     "النشاط في العراق. العملة الدينار العراقي (اكتب الأسعار مثل 25,000 دينار) "
