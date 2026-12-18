@@ -1,0 +1,159 @@
+import streamlit as st
+from groq import Groq
+import os
+API_KEY = st.secrets.get("GROQ_API_KEY")
+MODEL = "openai/gpt-oss-120b"
+client = Groq(api_key=API_KEY)
+
+st.set_page_config(page_title="جارفس", page_icon="🤖")
+st.markdown(
+    "<style>.stApp{direction:rtl;text-align:right;}"
+    "[data-testid='stChatMessage']{direction:rtl;}</style>",
+    unsafe_allow_html=True,
+)
+
+IRAQ_RULES = (
+    "النشاط في العراق. العملة الدينار العراقي (اكتب الأسعار مثل 25,000 دينار) "
+    "ولا تستخدم الريال أو أي عملة أخرى إلا الدولار إذا ذُكر في المعلومات. "
+    "الدفع والتواصل يتم غالباً عبر واتساب وتيليجرام وانستغرام. "
+    "لا تخترع أي معلومة أو سعر غير موجود في معلومات النشاط."
+)
+
+DIALECTS = {
+    "لهجة عراقية": "اكتب بلهجة عراقية بيضاء مفهومة ومحترمة (مثل: هلا بيك، شلونك، "
+                   "اكو، ماكو، تدلل)، بدون مبالغة وبدون كلمات نابية.",
+    "فصحى بسيطة": "اكتب بعربية فصحى بسيطة وودودة.",
+}
+
+SECTORS = {
+    "متجر إلكتروني": {
+        "style": "منتجات وعروض، بأسلوب حماسي يشجع على الشراء، "
+                 "ويذكر التوصيل لكل المحافظات.",
+        "info": """اسم المتجر: متجر الأناقة (بغداد)
+المنتجات: عطور رجالية (من 25,000 إلى 80,000 دينار)، حقائب نسائية (من 35,000 إلى 120,000 دينار)
+التوصيل: لكل المحافظات. بغداد 5,000 دينار (2 إلى 3 أيام)، باقي المحافظات 8,000 دينار (3 إلى 5 أيام)
+توصيل مجاني للطلبات فوق 100,000 دينار
+الدفع: عند الاستلام، زين كاش، كي كارد
+الإرجاع: خلال 3 أيام بشرط عدم الاستخدام وبوجود الغلاف الأصلي
+الطلب: عبر واتساب أو انستغرام
+الدوام: يومياً 10 صباحاً إلى 10 مساءً""",
+    },
+    "عيادة / مركز تجميل": {
+        "style": "خدمات علاجية وتجميلية، بأسلوب هادئ ومطمئن واحترافي، "
+                 "دون وعود طبية مبالغ فيها.",
+        "info": """اسم العيادة: مركز الإشراقة للتجميل (بغداد - المنصور)
+الخدمات: تنظيف بشرة (35,000 دينار)، ليزر إزالة شعر (من 50,000 دينار للجلسة)، فيلر وبوتوكس (حسب تقييم الطبيب)
+الاستشارة: 15,000 دينار وتُخصم عند إجراء العلاج
+الدوام: السبت إلى الخميس، 11 صباحاً إلى 8 مساءً، والجمعة عطلة
+الحجز: عبر واتساب أو الاتصال، ويؤكد الموظف الموعد
+الإلغاء: قبل الموعد بـ 24 ساعة
+الدفع: كاش بالدينار، كي كارد، زين كاش
+ملاحظة: التشخيص والعلاج من اختصاص الطبيب فقط""",
+    },
+    "مطعم / كافيه": {
+        "style": "أطباق ومشروبات وعروض، بأسلوب شهي وودود.",
+        "info": """اسم المطعم: كافيه المساء (بغداد - الكرادة)
+القائمة: برجر (8,000 دينار)، شاورما (4,000 دينار)، باستا (9,000 دينار)، قهوة مختصة (4,000 دينار)، حلويات (5,000 دينار)
+الدوام: يومياً 12 ظهراً إلى 12 منتصف الليل
+التوصيل: داخل الكرادة والمناطق القريبة، 3,000 دينار، 30 إلى 45 دقيقة
+الدفع: كاش، كي كارد، زين كاش
+الحجز: للمجموعات فوق 6 أشخاص قبلها بيوم
+خيارات نباتية: متوفرة""",
+    },
+    "عقارات": {
+        "style": "عقارات للبيع والإيجار، بأسلوب موثوق ومحترف مع إبراز الموقع والمساحة.",
+        "info": """اسم المكتب: مكتب الأفق العقاري (بغداد)
+الخدمات: بيع وشراء وإيجار دور وشقق وأراضي سكنية وتجارية
+المناطق: بغداد وضواحيها
+العملة: الأسعار غالباً بالدولار للبيع وبالدينار للإيجار، ويؤكدها الوسيط
+العمولة: تُتفق مع الطرفين عند التعاقد
+المعاينة: بموعد مسبق، يومياً عدا الجمعة
+المستندات المطلوبة: هوية الأحوال المدنية وبطاقة السكن وسند الملكية (الطابو) للمالك
+ملاحظة: التفاصيل القانونية والأسعار النهائية يؤكدها المكتب""",
+    },
+}
+
+with st.sidebar:
+    st.header("⚙️ الإعدادات")
+    sector = st.selectbox("المجال", list(SECTORS.keys()))
+    dialect = st.selectbox("الأسلوب", list(DIALECTS.keys()))
+    store_info = st.text_area(
+        "معلومات النشاط", SECTORS[sector]["info"],
+        height=300, key=f"info_{sector}",
+    )
+    mode = st.selectbox("الوكيل", ["تلقائي", "المحتوى", "خدمة العملاء", "التحليل"])
+    if st.button("🗑️ محادثة جديدة"):
+        st.session_state.messages = []
+        st.rerun()
+
+COMMON = IRAQ_RULES + " " + DIALECTS[dialect]
+
+AGENTS = {
+    "content": "أنت وكيل كتابة محتوى تسويقي لنشاط في مجال: " + sector +
+               ". الأسلوب المطلوب: " + SECTORS[sector]["style"] + " " + COMMON +
+               " اكتب منشورات ورسائل وأوصافاً جذابة اعتماداً على معلومات النشاط:\n"
+               + store_info,
+    "support": "أنت وكيل خدمة عملاء مهذب لنشاط في مجال: " + sector + ". " + COMMON +
+               " أجب فقط من المعلومات التالية، وإن لم تجد الجواب قل إنك ستحوّل "
+               "السؤال لموظف:\n" + store_info,
+    "analyst": "أنت وكيل تحليل وتلخيص. " + DIALECTS[dialect] +
+               " لخّص النصوص والبيانات في نقاط واضحة مع أهم الاستنتاجات.",
+}
+NAMES = {"content": "المحتوى", "support": "خدمة العملاء", "analyst": "التحليل"}
+MANUAL = {"المحتوى": "content", "خدمة العملاء": "support", "التحليل": "analyst"}
+
+ROUTER = (
+    "صنّف طلب المستخدم إلى واحد فقط: content (كتابة محتوى أو إعلان أو وصف)، "
+    "support (سؤال عميل عن الخدمات أو الأسعار أو المواعيد أو التوصيل)، "
+    "analyst (تلخيص أو تحليل). الطلب قد يكون بلهجة عراقية. "
+    "أجب بكلمة واحدة فقط."
+)
+
+
+def route(text):
+    r = client.chat.completions.create(
+        model=MODEL,
+        messages=[{"role": "system", "content": ROUTER},
+                  {"role": "user", "content": text}],
+    )
+    out = r.choices[0].message.content.strip().lower()
+    for name in AGENTS:
+        if name in out:
+            return name
+    return "support"
+
+
+st.title("🤖 جارفس")
+st.caption(f"مساعدك الذكي لمجال: {sector}")
+
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+for m in st.session_state.messages:
+    with st.chat_message(m["role"]):
+        if m.get("agent"):
+            st.caption(f"الوكيل: {NAMES[m['agent']]}")
+        st.write(m["content"])
+
+text = st.chat_input("اكتب طلبك هنا...")
+if text:
+    st.session_state.messages.append({"role": "user", "content": text})
+    with st.chat_message("user"):
+        st.write(text)
+    try:
+        agent = route(text) if mode == "تلقائي" else MANUAL[mode]
+        history = [{"role": m["role"], "content": m["content"]}
+                   for m in st.session_state.messages[-10:]]
+        r = client.chat.completions.create(
+            model=MODEL,
+            messages=[{"role": "system", "content": AGENTS[agent]}] + history,
+        )
+        answer = r.choices[0].message.content
+    except Exception as e:
+        agent, answer = "support", f"حدث خطأ: {e}"
+    st.session_state.messages.append(
+        {"role": "assistant", "content": answer, "agent": agent}
+    )
+    with st.chat_message("assistant"):
+        st.caption(f"الوكيل: {NAMES[agent]}")
+        st.write(answer)
