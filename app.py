@@ -133,7 +133,7 @@ def usage_counter():
 
 
 DAILY_LIMIT = 200
-SESSION_LIMIT = 2
+SESSION_LIMIT = 30
 
 def read_file(f):
     name = f.name.lower()
