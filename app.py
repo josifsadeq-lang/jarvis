@@ -1,7 +1,9 @@
 import os
 import streamlit as st
 from groq import Groq
-
+import io
+from pypdf import PdfReader
+from openpyxl import load_workbook
 API_KEY = st.secrets.get("GROQ_API_KEY") or os.getenv("GROQ_API_KEY", "")
 MODEL = "openai/gpt-oss-120b"
 client = Groq(api_key=API_KEY)
@@ -97,6 +99,7 @@ with st.sidebar:
         height=300, key=f"info_{sector}",
     )
     mode = st.selectbox("الوكيل", ["تلقائي", "المحتوى", "خدمة العملاء", "التحليل"])
+    uploaded = st.file_uploader("📎 ارفع ملف (PDF أو Excel أو نص)", type=["pdf", "xlsx", "txt"])
     if st.button("🗑️ محادثة جديدة"):
         st.session_state.messages = []
         st.rerun()
@@ -124,7 +127,22 @@ ROUTER = (
     "أجب بكلمة واحدة فقط."
 )
 
-
+def read_file(f):
+    name = f.name.lower()
+    if name.endswith(".pdf"):
+        reader = PdfReader(f)
+        text = "\n".join((p.extract_text() or "") for p in reader.pages)
+    elif name.endswith(".xlsx"):
+        wb = load_workbook(io.BytesIO(f.read()), data_only=True)
+        lines = []
+        for ws in wb.worksheets:
+            lines.append("ورقة: " + ws.title)
+            for row in ws.iter_rows(values_only=True):
+                lines.append(" | ".join("" if c is None else str(c) for c in row))
+        text = "\n".join(lines)
+    else:
+        text = f.read().decode("utf-8", errors="ignore")
+    return text[:12000]
 def route(text):
     r = client.chat.completions.create(
         model=MODEL,
@@ -156,9 +174,17 @@ if text:
     with st.chat_message("user"):
         st.write(text)
     try:
-        agent = route(text) if mode == "تلقائي" else MANUAL[mode]
+        file_text = ""
+        if uploaded:
+            file_text = read_file(uploaded)
+            uploaded.seek(0)
+        agent = "analyst" if uploaded else (route(text) if mode == "تلقائي" else MANUAL[mode])
         history = [{"role": m["role"], "content": m["content"]}
                    for m in st.session_state.messages[-10:]]
+        if file_text:
+            history[-1]["content"] = (
+                text + "\n\n--- محتوى الملف ---\n" + file_text
+            )
         r = client.chat.completions.create(
             model=MODEL,
             messages=[{"role": "system", "content": AGENTS[agent]}] + history,
