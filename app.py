@@ -1,10 +1,11 @@
 import os
 import datetime
+import io
 import streamlit as st
 from groq import Groq
-import io
 from pypdf import PdfReader
 from openpyxl import load_workbook
+
 API_KEY = st.secrets.get("GROQ_API_KEY") or os.getenv("GROQ_API_KEY", "")
 MODEL = "openai/gpt-oss-120b"
 client = Groq(api_key=API_KEY)
@@ -16,19 +17,41 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ---------- كلمة السر ----------
-PASSWORD = st.secrets.get("APP_PASSWORD", "")
-if PASSWORD:
-    if not st.session_state.get("auth"):
+# ---------- تسجيل الدخول: مدير أو عميل ----------
+ADMIN_PASSWORD = st.secrets.get("APP_PASSWORD", "")
+CLIENTS = st.secrets.get("clients", {})
+
+
+def find_client(pw):
+    for key in CLIENTS:
+        c = CLIENTS[key]
+        if c.get("password") and c.get("password") == pw:
+            return dict(c)
+    return None
+
+
+if "role" not in st.session_state:
+    if not ADMIN_PASSWORD and not CLIENTS:
+        st.session_state.role = "admin"
+    else:
         st.title("🔒 جارفس")
         pw = st.text_input("كلمة السر", type="password")
         if pw:
-            if pw == PASSWORD:
-                st.session_state.auth = True
+            if ADMIN_PASSWORD and pw == ADMIN_PASSWORD:
+                st.session_state.role = "admin"
                 st.rerun()
             else:
-                st.error("كلمة السر غير صحيحة")
+                found = find_client(pw)
+                if found:
+                    st.session_state.role = "client"
+                    st.session_state.client = found
+                    st.rerun()
+                else:
+                    st.error("كلمة السر غير صحيحة")
         st.stop()
+
+role = st.session_state.role
+client_cfg = st.session_state.get("client", {})
 
 IRAQ_RULES = (
     "النشاط في العراق. العملة الدينار العراقي (اكتب الأسعار مثل 25,000 دينار) "
@@ -92,17 +115,31 @@ SECTORS = {
 }
 
 with st.sidebar:
-    st.header("⚙️ الإعدادات")
-    sector = st.selectbox("المجال", list(SECTORS.keys()))
-    dialect = st.selectbox("الأسلوب", list(DIALECTS.keys()))
-    store_info = st.text_area(
-        "معلومات النشاط", SECTORS[sector]["info"],
-        height=300, key=f"info_{sector}",
-    )
+    if role == "admin":
+        st.header("⚙️ الإعدادات")
+        sector = st.selectbox("المجال", list(SECTORS.keys()))
+        dialect = st.selectbox("الأسلوب", list(DIALECTS.keys()))
+        store_info = st.text_area(
+            "معلومات النشاط", SECTORS[sector]["info"],
+            height=300, key=f"info_{sector}",
+        )
+    else:
+        sector = client_cfg.get("sector", "")
+        if sector not in SECTORS:
+            sector = list(SECTORS.keys())[0]
+        dialect = client_cfg.get("dialect", "لهجة عراقية")
+        if dialect not in DIALECTS:
+            dialect = "لهجة عراقية"
+        store_info = client_cfg.get("info", SECTORS[sector]["info"])
+        st.header("👋 أهلاً بك")
+        st.write(client_cfg.get("name", ""))
     mode = st.selectbox("الوكيل", ["تلقائي", "المحتوى", "خدمة العملاء", "التحليل"])
     uploaded = st.file_uploader("📎 ارفع ملف (PDF أو Excel أو نص)", type=["pdf", "xlsx", "txt"])
     if st.button("🗑️ محادثة جديدة"):
         st.session_state.messages = []
+        st.rerun()
+    if st.button("🚪 تسجيل الخروج"):
+        st.session_state.clear()
         st.rerun()
 
 COMMON = IRAQ_RULES + " " + DIALECTS[dialect]
@@ -127,6 +164,8 @@ ROUTER = (
     "analyst (تلخيص أو تحليل). الطلب قد يكون بلهجة عراقية. "
     "أجب بكلمة واحدة فقط."
 )
+
+
 @st.cache_resource
 def usage_counter():
     return {"day": "", "count": 0}
@@ -134,6 +173,7 @@ def usage_counter():
 
 DAILY_LIMIT = 200
 SESSION_LIMIT = 30
+
 
 def read_file(f):
     name = f.name.lower()
@@ -151,6 +191,8 @@ def read_file(f):
     else:
         text = f.read().decode("utf-8", errors="ignore")
     return text[:12000]
+
+
 def route(text):
     r = client.chat.completions.create(
         model=MODEL,
@@ -189,6 +231,7 @@ if text:
         st.stop()
     usage["count"] += 1
     st.session_state.n += 1
+
     st.session_state.messages.append({"role": "user", "content": text})
     with st.chat_message("user"):
         st.write(text)
