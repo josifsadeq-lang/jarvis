@@ -1,4 +1,5 @@
 import os
+import datetime
 import streamlit as st
 from groq import Groq
 import io
@@ -126,6 +127,13 @@ ROUTER = (
     "analyst (تلخيص أو تحليل). الطلب قد يكون بلهجة عراقية. "
     "أجب بكلمة واحدة فقط."
 )
+@st.cache_resource
+def usage_counter():
+    return {"day": "", "count": 0}
+
+
+DAILY_LIMIT = 200
+SESSION_LIMIT = 30
 
 def read_file(f):
     name = f.name.lower()
@@ -170,6 +178,17 @@ for m in st.session_state.messages:
 
 text = st.chat_input("اكتب طلبك هنا...")
 if text:
+    usage = usage_counter()
+    today = str(datetime.date.today())
+    if usage["day"] != today:
+        usage["day"] = today
+        usage["count"] = 0
+    st.session_state.setdefault("n", 0)
+    if usage["count"] >= DAILY_LIMIT or st.session_state.n >= SESSION_LIMIT:
+        st.warning("وصلنا للحد المسموح للاستخدام حالياً. حاول مرة ثانية لاحقاً.")
+        st.stop()
+    usage["count"] += 1
+    st.session_state.n += 1
     st.session_state.messages.append({"role": "user", "content": text})
     with st.chat_message("user"):
         st.write(text)
